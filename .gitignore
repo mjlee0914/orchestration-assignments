@@ -1,1 +1,8 @@
 .specstory/
+langfuse/
+.venv/
+.vscode/
+
+.env
+__pycache__/
+note.md
