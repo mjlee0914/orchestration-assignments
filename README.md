@@ -83,3 +83,69 @@ send_slack_approval(
 
 - **전송 없이 미리보기**: [Block Kit Builder](https://app.slack.com/block-kit-builder)에 ②의 JSON을 `{"blocks": [...]}`로 감싸 붙여넣기 (Slack 로그인 필요)
 - **실제 전송**: `FastMCP` 인스턴스 생성 → `register_slack_tools(mcp)` → `fastmcp.Client(mcp)`로 `call_tool("send_slack_approval", {...})` 호출 (`.env`에 `SLACK_WEBHOOK_URL` 필요)
+
+## smart-planner (실습 1: 여행 플래너)
+
+LangGraph + AsyncPostgresSaver + 원격 MCP(SSE) + Slack HITL + Langfuse로 만든 여행 일정 플래너예요.
+
+### 실행 방법
+
+```bash
+# 터미널 1: 공용 MCP 서버 (8001)
+cd mcp-server/src && uv run python server.py
+
+# 터미널 2: Planner API (8000)
+cd smart-planner && uv run uvicorn main:app --app-dir src --port 8000
+```
+PostgreSQL(5432, `planner_db`)과 Langfuse(3000)가 먼저 떠 있어야 해요.
+
+### 테스트: 강릉 당일치기 (`gangneung_luna_mcp_01`)
+
+**① 계획 생성 요청**
+```bash
+curl -X POST "http://localhost:8000/v1/planner/plans" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "thread_id": "gangneung_luna_mcp_01",
+    "city": "Gangneung",
+    "max_budget": 250000,
+    "prompt": "해안 드라이브 코스와 오션뷰 횟집 방문이 포함된 당일치기 일정을 세워줘. 날씨와 예산을 공용 도구로 검증해줘."
+  }'
+```
+→ 예산이 20만원 이상이라 `human_approval`에서 **interrupt** → `WAITING_APPROVAL` 응답 + Slack 승인 요청
+
+**② Slack 승인 버튼 클릭 (localhost라 curl로 Slack 요청을 흉내)**
+```bash
+P='{"user":{"name":"director_kim"},"actions":[{"value":"{\"thread_id\":\"gangneung_luna_mcp_01\",\"action\":\"APPROVE\"}"}]}'
+curl -X POST "http://localhost:8000/v1/slack/interactions" --data-urlencode "payload=$P"
+```
+→ resume → `CONFIRMED`
+
+**③ 실행 결과** (PostgreSQL checkpoint에서 조회한 실제 실행 기록)
+
+![강릉 당일치기 실행 결과](smart-planner/docs/images/gangneung-test-result.png)
+
+| step | node | 일어난 일 |
+|---|---|---|
+| 0 | `planner` | LLM이 `get_weather_mcp_tool`, `evaluate_budget_tool` 두 개를 한 번에 요청 |
+| 1 | `tools` | MCP SSE 호출 → 강릉 **비 94%**, 총 비용 **225,000원** (한도 내) |
+| 2 | `planner` | 비 예보를 반영한 최종 일정 작성 (우천 시 실내 대안 포함) |
+| 3 | `human_approval` | ⏸️ interrupt → 승인 대기 |
+| 4 | END | ▶️ Slack @director_kim APPROVE → `human_approved = True` |
+
+### 그 외 API 동작 확인
+
+| 요청 | HTTP | 결과 |
+|---|---|---|
+| `POST /v1/planner/plans/{id}/approval` (MODIFY) | 200 | 재계획 → 다시 `WAITING_APPROVAL` |
+| 끝난 세션에 다시 approval | 400 | `BAD_REQUEST` "현재 대기 중인 세션이 아닙니다." |
+| `POST /v1/planner/plans/{id}/rollback` | 200 | 과거 체크포인트에서 fork + `restored_checkpoint_id` |
+| 잘못된 action / 필수값 누락 | 422 | `REQUEST_VALIDATION_ERROR` |
+
+### 알게 된 한계 (TODO)
+
+- [ ] 강릉이 비 94%인데도 `weather_risk`를 세팅하는 곳이 없어 Plan B 분기가 동작하지 않음 (LLM이 일정 안에서 알아서 반영함)
+- [ ] rollback 응답 status가 항상 `CONFIRMED` (실제로는 다시 승인 대기일 수 있음)
+- [ ] tool 실행 직전 체크포인트로 rollback하면 OpenAI 400 `No tool output found`
+- [ ] MODIFY의 `override_budget`이 LLM 프롬프트에 전달되지 않음
+- [ ] MODIFY 후 재승인 대기가 돼도 Slack 알림이 다시 가지 않음
