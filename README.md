@@ -179,7 +179,7 @@ send_slack_approval(
     "type": "section",
     "fields": [
       { "type": "mrkdwn", "text": "*세션 ID:*\ntrip-0412" },
-      { "type": "mrkdwn", "text": "*요청자:*\n명지" },
+      { "type": "mrkdwn", "text": "*요청자:*\n이명지" },
       { "type": "mrkdwn", "text": "*총 비용:*\n850,000원" },
       { "type": "mrkdwn", "text": "*예산 한도:*\n800,000원" },
       { "type": "mrkdwn", "text": "*초과 여부:*\n초과" }
