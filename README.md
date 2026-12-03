@@ -1,7 +1,7 @@
 # orchestration-assignments
 
-KANT AX1 부트캠프 **워크플로우 오케스트레이션** 실습 저장소예요.
-LangGraph로 만든 AI 여행 플래너가 **원격 MCP 서버(SSE)** 의 공용 도구(날씨·예산·Slack)를 호출하고, 예산이 크면 **사람의 승인(HITL, Human-in-the-Loop)** 을 받을 때까지 멈췄다가 다시 이어서 실행해요.
+KANT AX1 부트캠프 **워크플로우 오케스트레이션** 실습 저장소입니다.
+LangGraph로 만든 AI 여행 플래너가 **원격 MCP 서버(SSE)** 의 공용 도구(날씨·예산·Slack)를 호출하고, 예산이 크면 **사람의 승인(HITL, Human-in-the-Loop)** 을 받을 때까지 멈췄다가 다시 이어서 실행합니다.
 
 | 폴더 | 역할 | 포트 |
 |---|---|---|
@@ -40,9 +40,9 @@ LangGraph로 만든 AI 여행 플래너가 **원격 MCP 서버(SSE)** 의 공용
   · send_slack_approval   Time Travel 롤백
 ```
 
-- **왜 MCP 서버를 따로 뒀나요?** 도구를 플래너 안에 넣으면 그 플래너만 쓸 수 있어요. 별도 서버로 빼면 다른 에이전트도 같은 도구를 "콘센트에 꽂듯" 재사용할 수 있어요.
-- **왜 PostgreSQL checkpointer인가요?** HITL은 사람이 몇 분~몇 시간 뒤에 버튼을 누를 수 있어요. 그래프 상태를 DB에 저장해 두어야 서버가 재시작돼도 `thread_id`로 멈춘 지점부터 다시 실행할 수 있어요. 같은 기록으로 과거 시점으로 되돌리는 **rollback(Time Travel)** 도 가능해요.
-- **smart-planner 계층 구조**: `presentation`(HTTP) → `application`(유스케이스) → `domain`(상태·규칙) ← `infrastructure`(LangGraph, Slack). 구현체 연결은 [`wiring/`](smart-planner/src/wiring/)에서 FastAPI `dependency_overrides`로 조립해요 (dependency injection).
+- **왜 MCP 서버를 따로 두었나?** 도구를 플래너 안에 넣으면 그 플래너만 쓸 수 있습니다. 별도 서버로 분리하면 다른 에이전트도 같은 도구를 "콘센트에 꽂듯" 재사용할 수 있습니다.
+- **왜 PostgreSQL checkpointer인가?** HITL에서는 사람이 몇 분~몇 시간 뒤에 버튼을 누를 수 있습니다. 그래프 상태를 DB에 저장해 두어야 서버가 재시작되어도 `thread_id`로 멈춘 지점부터 다시 실행할 수 있습니다. 같은 기록으로 과거 시점으로 되돌리는 **rollback(Time Travel)** 도 가능합니다.
+- **smart-planner 계층 구조**: `presentation`(HTTP) → `application`(유스케이스) → `domain`(상태·규칙) ← `infrastructure`(LangGraph, Slack). 구현체 연결은 [`wiring/`](smart-planner/src/wiring/)에서 FastAPI `dependency_overrides`로 조립합니다 (dependency injection).
 
 ## 기술 스택
 
@@ -87,7 +87,7 @@ orchestration-assignments/
 
 ### 2. 환경 변수
 
-각 폴더의 `.env.example`을 복사해 `.env`를 만들고 값을 채워요. (`.env`는 `.gitignore`에 포함되어 커밋되지 않아요.)
+각 폴더의 `.env.example`을 복사해 `.env`를 만들고 값을 채웁니다. (`.env`는 `.gitignore`에 포함되어 커밋되지 않습니다.)
 
 ```bash
 cp mcp-server/.env.example mcp-server/.env
@@ -118,7 +118,7 @@ uv run uvicorn main:app --app-dir src --port 8000
 
 실행 후 Swagger 문서: <http://localhost:8000/docs>
 
-> Slack 버튼 클릭을 실제로 받으려면 Slack App의 **Interactivity Request URL**이 외부에서 접근 가능한 주소(예: ngrok)의 `/v1/slack/interactions`를 가리켜야 해요. 로컬에서는 [아래 예시](#테스트-강릉-당일치기-gangneung_luna_mcp_01)처럼 curl로 Slack 요청을 흉내 낼 수 있어요.
+> Slack 버튼 클릭을 실제로 받으려면 Slack App의 **Interactivity Request URL**이 외부에서 접근 가능한 주소(예: ngrok)의 `/v1/slack/interactions`를 가리켜야 합니다. 로컬에서는 [아래 예시](#테스트-강릉-당일치기-gangneung_luna_mcp_01)처럼 curl로 Slack 요청을 흉내 낼 수 있습니다.
 
 ## API 요약
 
@@ -129,13 +129,13 @@ uv run uvicorn main:app --app-dir src --port 8000
 | `POST` | `/v1/planner/plans/{thread_id}/rollback` | `steps_back` 만큼 과거 체크포인트에서 fork (Time Travel) |
 | `POST` | `/v1/slack/interactions` | Slack 버튼 클릭 이벤트 수신 → 그래프 재개 |
 
-모든 응답은 공통 `APIResponse` 포맷으로 감싸지고, 에러는 400 / 422 / 500 공통 핸들러로 처리돼요.
+모든 응답은 공통 `APIResponse` 포맷으로 감싸지고, 에러는 400 / 422 / 500 공통 핸들러로 처리됩니다.
 
 ---
 
 ## mcp-server
 
-공용 도구 3개를 제공해요.
+공용 도구 3개를 제공합니다.
 
 | tool | 설명 |
 |---|---|
@@ -147,7 +147,7 @@ uv run uvicorn main:app --app-dir src --port 8000
 
 [`mcp-server/src/tools/slack.py`](mcp-server/src/tools/slack.py)의 `send_slack_approval` tool이 Slack에 보내는 **Block Kit 카드**를 실제로 전송해 본 기록입니다.
 
-> **Block Kit**: Slack 메시지를 JSON으로 구조화해 제목, 표, 구분선, 버튼 같은 UI를 넣는 규격이에요. `blocks` list의 순서가 곧 화면에 보이는 순서예요.
+> **Block Kit**: Slack 메시지를 JSON으로 구조화해 제목, 표, 구분선, 버튼 같은 UI를 넣는 규격입니다. `blocks` list의 순서가 곧 화면에 보이는 순서입니다.
 
 #### ① 예시 입력
 
@@ -165,7 +165,7 @@ send_slack_approval(
 )
 ```
 
-`webhook_url`을 생략했기 때문에 `.env`의 `SLACK_WEBHOOK_URL`을 사용해요.
+`webhook_url`을 생략했기 때문에 `.env`의 `SLACK_WEBHOOK_URL`을 사용합니다.
 
 #### ② 코드가 만드는 `blocks` (JSON)
 
@@ -191,7 +191,7 @@ send_slack_approval(
 ]
 ```
 
-실제 전송 body는 `{"text": "[제주 여행 예산 승인 요청] 심사 요청", "blocks": [...]}`예요. `text`는 알림 팝업이나 모바일 푸시에 표시되는 대체 문구예요.
+실제 전송 body는 `{"text": "[제주 여행 예산 승인 요청] 심사 요청", "blocks": [...]}`입니다. `text`는 알림 팝업이나 모바일 푸시에 표시되는 대체 문구입니다.
 
 #### ③ 실제 Slack 화면
 
@@ -209,16 +209,16 @@ send_slack_approval(
 | `divider` | 가로 구분선 |
 | `actions` | ✅ 승인 / ❌ 반려 버튼 |
 
-- **`fields`**는 독립된 블록이 아니라 `section` 블록의 속성이에요. `text`를 쓰면 긴 글 한 덩어리, `fields`를 쓰면 짧은 텍스트의 2열 표가 돼요.
-- **`mrkdwn`**이라서 `*라벨:*`은 굵게, `\n`은 줄바꿈으로 렌더링돼요. 그래서 각 칸이 "라벨 / 값" 두 줄로 보여요.
-- fields가 5개라서 마지막 줄(초과 여부)은 한 칸만 차요.
-- 버튼의 **`value`는 화면에 보이지 않아요.** 클릭 시 Slack이 서버로 보내는 이벤트에만 실려 가요.
+- **`fields`**는 독립된 블록이 아니라 `section` 블록의 속성입니다. `text`를 쓰면 긴 글 한 덩어리, `fields`를 쓰면 짧은 텍스트의 2열 표가 됩니다.
+- **`mrkdwn`**이라서 `*라벨:*`은 굵게, `\n`은 줄바꿈으로 렌더링됩니다. 그래서 각 칸이 "라벨 / 값" 두 줄로 보입니다.
+- fields가 5개라서 마지막 줄(초과 여부)은 한 칸만 채워집니다.
+- 버튼의 **`value`는 화면에 보이지 않습니다.** 클릭 시 Slack이 서버로 보내는 이벤트에만 실려 갑니다.
 
 #### 화면에서 발견한 것 (TODO)
 
-- [ ] **`초과....` (점 4개)**: 코드가 `summary_text[:400]` 뒤에 항상 `...`를 붙여서, 짧은 요약에도 말줄임표가 생겨요. 실제로 잘렸을 때만 붙이도록 고칠지 고민하기.
-- [ ] **버튼 옆 ⚠️ 표시**: Incoming Webhook은 버튼을 *보여줄* 수만 있고, 클릭을 *받으려면* Slack App의 **Interactivity(Request URL)** 설정과 이를 받을 서버 endpoint가 필요해요. HITL을 끝까지 구현하려면 다음 단계로 진행하기.
-- [ ] **fields 개수 제한**: Slack `section`의 `fields`는 최대 10개예요. 세션 ID가 1칸을 쓰므로 `metadata_fields`가 10개 이상이면 전송이 실패할 수 있어요.
+- [ ] **`초과....` (점 4개)**: 코드가 `summary_text[:400]` 뒤에 항상 `...`를 붙여서, 짧은 요약에도 말줄임표가 생깁니다. 실제로 잘렸을 때만 붙이도록 고칠지 고민하기.
+- [ ] **버튼 옆 ⚠️ 표시**: Incoming Webhook은 버튼을 *보여줄* 수만 있고, 클릭을 *받으려면* Slack App의 **Interactivity(Request URL)** 설정과 이를 받을 서버 endpoint가 필요합니다. HITL을 끝까지 구현하려면 다음 단계로 진행하기.
+- [ ] **fields 개수 제한**: Slack `section`의 `fields`는 최대 10개입니다. 세션 ID가 1칸을 쓰므로 `metadata_fields`가 10개 이상이면 전송이 실패할 수 있습니다.
 
 #### 직접 다시 확인하는 방법
 
@@ -227,7 +227,7 @@ send_slack_approval(
 
 ## smart-planner (실습 1: 여행 플래너)
 
-LangGraph + AsyncPostgresSaver + 원격 MCP(SSE) + Slack HITL + Langfuse로 만든 여행 일정 플래너예요.
+LangGraph + AsyncPostgresSaver + 원격 MCP(SSE) + Slack HITL + Langfuse로 만든 여행 일정 플래너입니다.
 
 ### 실행 방법
 
@@ -238,7 +238,7 @@ cd mcp-server/src && uv run python server.py
 # 터미널 2: Planner API (8000)
 cd smart-planner && uv run uvicorn main:app --app-dir src --port 8000
 ```
-PostgreSQL(5432, `planner_db`)과 Langfuse(3000)가 먼저 떠 있어야 해요.
+PostgreSQL(5432, `planner_db`)과 Langfuse(3000)가 먼저 떠 있어야 합니다.
 
 ### 테스트: 강릉 당일치기 (`gangneung_luna_mcp_01`)
 
