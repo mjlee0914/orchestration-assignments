@@ -1,12 +1,14 @@
-# mcp-server
+# orchestration-assignments
 
-## Slack 승인 카드 예시 (`send_slack_approval`)
+## mcp-server
 
-[`src/tools/slack.py`](src/tools/slack.py)의 `send_slack_approval` tool이 Slack에 보내는 **Block Kit 카드**를 실제로 전송해 본 기록입니다.
+### Slack 승인 카드 예시 (`send_slack_approval`)
+
+[`mcp-server/src/tools/slack.py`](mcp-server/src/tools/slack.py)의 `send_slack_approval` tool이 Slack에 보내는 **Block Kit 카드**를 실제로 전송해 본 기록입니다.
 
 > **Block Kit**: Slack 메시지를 JSON으로 구조화해 제목, 표, 구분선, 버튼 같은 UI를 넣는 규격이에요. `blocks` list의 순서가 곧 화면에 보이는 순서예요.
 
-### ① 예시 입력
+#### ① 예시 입력
 
 ```python
 send_slack_approval(
@@ -24,7 +26,7 @@ send_slack_approval(
 
 `webhook_url`을 생략했기 때문에 `.env`의 `SLACK_WEBHOOK_URL`을 사용해요.
 
-### ② 코드가 만드는 `blocks` (JSON)
+#### ② 코드가 만드는 `blocks` (JSON)
 
 ```json
 [
@@ -50,13 +52,13 @@ send_slack_approval(
 
 실제 전송 body는 `{"text": "[제주 여행 예산 승인 요청] 심사 요청", "blocks": [...]}`예요. `text`는 알림 팝업이나 모바일 푸시에 표시되는 대체 문구예요.
 
-### ③ 실제 Slack 화면
+#### ③ 실제 Slack 화면
 
 전송 결과: `{'success': True, 'status_code': 200}`
 
-![Slack 승인 카드 실제 화면](docs/images/slack-approval-card.png)
+![Slack 승인 카드 실제 화면](mcp-server/docs/images/slack-approval-card.png)
 
-### 블록 ↔ 화면 대응
+#### 블록 ↔ 화면 대응
 
 | `blocks` 원소 | 화면에서 보이는 부분 |
 |---|---|
@@ -71,13 +73,13 @@ send_slack_approval(
 - fields가 5개라서 마지막 줄(초과 여부)은 한 칸만 차요.
 - 버튼의 **`value`는 화면에 보이지 않아요.** 클릭 시 Slack이 서버로 보내는 이벤트에만 실려 가요.
 
-### 화면에서 발견한 것 (TODO)
+#### 화면에서 발견한 것 (TODO)
 
 - [ ] **`초과....` (점 4개)**: 코드가 `summary_text[:400]` 뒤에 항상 `...`를 붙여서, 짧은 요약에도 말줄임표가 생겨요. 실제로 잘렸을 때만 붙이도록 고칠지 고민하기.
 - [ ] **버튼 옆 ⚠️ 표시**: Incoming Webhook은 버튼을 *보여줄* 수만 있고, 클릭을 *받으려면* Slack App의 **Interactivity(Request URL)** 설정과 이를 받을 서버 endpoint가 필요해요. HITL을 끝까지 구현하려면 다음 단계로 진행하기.
 - [ ] **fields 개수 제한**: Slack `section`의 `fields`는 최대 10개예요. 세션 ID가 1칸을 쓰므로 `metadata_fields`가 10개 이상이면 전송이 실패할 수 있어요.
 
-### 직접 다시 확인하는 방법
+#### 직접 다시 확인하는 방법
 
 - **전송 없이 미리보기**: [Block Kit Builder](https://app.slack.com/block-kit-builder)에 ②의 JSON을 `{"blocks": [...]}`로 감싸 붙여넣기 (Slack 로그인 필요)
 - **실제 전송**: `FastMCP` 인스턴스 생성 → `register_slack_tools(mcp)` → `fastmcp.Client(mcp)`로 `call_tool("send_slack_approval", {...})` 호출 (`.env`에 `SLACK_WEBHOOK_URL` 필요)
