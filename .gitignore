@@ -1,1 +1,6 @@
 .specstory/
+langfuse/
+.venv/
+
+.env
+__pycache__/
