@@ -1,6 +1,147 @@
 # orchestration-assignments
 
+KANT AX1 부트캠프 **워크플로우 오케스트레이션** 실습 저장소예요.
+LangGraph로 만든 AI 여행 플래너가 **원격 MCP 서버(SSE)** 의 공용 도구(날씨·예산·Slack)를 호출하고, 예산이 크면 **사람의 승인(HITL, Human-in-the-Loop)** 을 받을 때까지 멈췄다가 다시 이어서 실행해요.
+
+| 폴더 | 역할 | 포트 |
+|---|---|---|
+| [`mcp-server/`](mcp-server/) | 여러 에이전트가 같이 쓰는 **공용 FastMCP 도구 서버** (SSE) | 8001 |
+| [`smart-planner/`](smart-planner/) | LangGraph 기반 **여행 플래너 API** (FastAPI) | 8000 |
+
+## 목차
+
+- [아키텍처](#아키텍처)
+- [기술 스택](#기술-스택)
+- [폴더 구조](#폴더-구조)
+- [빠른 시작](#빠른-시작)
+- [API 요약](#api-요약)
+- [mcp-server](#mcp-server) — Slack 승인 카드 예시
+- [smart-planner](#smart-planner-실습-1-여행-플래너) — 강릉 당일치기 테스트 결과
+
+## 아키텍처
+
+```text
+ 사용자 (curl / Swagger)                         Slack
+        │  POST /v1/planner/plans                  ▲  승인 카드 (Block Kit)
+        ▼                                          │       │ 버튼 클릭
+ ┌──────────────── smart-planner (8000) ─────────────────┐  │
+ │  FastAPI router → Application Service → LangGraph      │◀─┘ POST /v1/slack/interactions
+ │                                                        │
+ │   START → planner ⇄ tools      (ReAct 루프)            │
+ │             └→ human_approval  ⏸ interrupt → 승인 대기  │
+ │                    ├ APPROVE / REJECT → END            │
+ │                    └ MODIFY → planner (최대 4회)        │
+ └───────┬───────────────────┬──────────────────┬─────────┘
+         │ MCP (SSE)         │ checkpoint        │ trace
+         ▼                   ▼                   ▼
+  mcp-server (8001)     PostgreSQL (5432)    Langfuse (3000)
+  · get_weather         AsyncPostgresSaver   LLM 호출·tool 실행
+  · evaluate_budget     → 중단/재개,          기록 관찰
+  · send_slack_approval   Time Travel 롤백
+```
+
+- **왜 MCP 서버를 따로 뒀나요?** 도구를 플래너 안에 넣으면 그 플래너만 쓸 수 있어요. 별도 서버로 빼면 다른 에이전트도 같은 도구를 "콘센트에 꽂듯" 재사용할 수 있어요.
+- **왜 PostgreSQL checkpointer인가요?** HITL은 사람이 몇 분~몇 시간 뒤에 버튼을 누를 수 있어요. 그래프 상태를 DB에 저장해 두어야 서버가 재시작돼도 `thread_id`로 멈춘 지점부터 다시 실행할 수 있어요. 같은 기록으로 과거 시점으로 되돌리는 **rollback(Time Travel)** 도 가능해요.
+- **smart-planner 계층 구조**: `presentation`(HTTP) → `application`(유스케이스) → `domain`(상태·규칙) ← `infrastructure`(LangGraph, Slack). 구현체 연결은 [`wiring/`](smart-planner/src/wiring/)에서 FastAPI `dependency_overrides`로 조립해요 (dependency injection).
+
+## 기술 스택
+
+- **Python 3.13**, [uv](https://docs.astral.sh/uv/) (패키지·가상환경 관리)
+- **LangGraph** (`StateGraph`, `ToolNode`, `interrupt`) + `langgraph-checkpoint-postgres`
+- **LangChain** (`init_chat_model`, OpenAI)
+- **FastMCP** (SSE 서버) / `mcp` SDK `sse_client` (플래너 쪽 클라이언트)
+- **FastAPI** + Uvicorn, Pydantic
+- **PostgreSQL** (psycopg3), **Langfuse** (observability)
+- **Slack** Incoming Webhook + Interactivity, [Open-Meteo](https://open-meteo.com/) 날씨 API
+
+## 폴더 구조
+
+```text
+orchestration-assignments/
+├── mcp-server/
+│   ├── src/
+│   │   ├── server.py              # FastMCP 인스턴스 생성 + SSE 실행
+│   │   └── tools/                 # weather.py · budget.py · slack.py
+│   └── docs/images/               # Slack 카드 스크린샷
+└── smart-planner/
+    ├── src/
+    │   ├── main.py                # FastAPI 앱 + lifespan + 라우터 등록
+    │   ├── planner/
+    │   │   ├── presentation/      # router, Slack interaction router, schemas
+    │   │   ├── application/       # PlannerApplicationService
+    │   │   ├── domain/            # state, plan, enums, domain service
+    │   │   └── infrastructure/    # langgraph(workflow·nodes·tools·engine), slack
+    │   ├── shared/                # config, logger, 공통 예외/응답, DB·LLM·MCP·Langfuse
+    │   └── wiring/                # 의존성 조립 (DI)
+    └── docs/images/               # 테스트 결과 스크린샷
+```
+
+## 빠른 시작
+
+### 1. 사전 준비
+
+- Python 3.13, `uv`
+- PostgreSQL 실행 중 (`localhost:5432`, DB 이름 `planner_db`)
+- Langfuse 실행 중 (self-hosted `localhost:3000`) — 프로젝트를 만들고 API key 발급
+- OpenAI API key, Slack Incoming Webhook URL
+
+### 2. 환경 변수
+
+각 폴더의 `.env.example`을 복사해 `.env`를 만들고 값을 채워요. (`.env`는 `.gitignore`에 포함되어 커밋되지 않아요.)
+
+```bash
+cp mcp-server/.env.example mcp-server/.env
+cp smart-planner/.env.example smart-planner/.env
+```
+
+| 파일 | 변수 | 설명 |
+|---|---|---|
+| `mcp-server/.env` | `SLACK_WEBHOOK_URL` | Slack 승인 카드를 보낼 Incoming Webhook |
+| | `MCP_HOST`, `MCP_PORT` | SSE 서버 주소 (기본 `0.0.0.0:8001`) |
+| `smart-planner/.env` | `OPENAI_API_KEY`, `LLM_PROVIDER`, `LLM_MODEL`, `REASONING_EFFORT` | LLM 설정 |
+| | `DATABASE_URL` | checkpointer용 PostgreSQL 접속 URL |
+| | `REMOTE_MCP_SSE_URL` | mcp-server 주소 (기본 `http://localhost:8001/sse`) |
+| | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse 연결 |
+| | `LOGGING_MODE`, `LOGGER_NAME` | 로거 설정 |
+
+### 3. 의존성 설치 & 실행
+
+```bash
+# 터미널 1: 공용 MCP 서버 (8001)
+cd mcp-server && uv sync
+cd src && uv run python server.py
+
+# 터미널 2: Planner API (8000)
+cd smart-planner && uv sync
+uv run uvicorn main:app --app-dir src --port 8000
+```
+
+실행 후 Swagger 문서: <http://localhost:8000/docs>
+
+> Slack 버튼 클릭을 실제로 받으려면 Slack App의 **Interactivity Request URL**이 외부에서 접근 가능한 주소(예: ngrok)의 `/v1/slack/interactions`를 가리켜야 해요. 로컬에서는 [아래 예시](#테스트-강릉-당일치기-gangneung_luna_mcp_01)처럼 curl로 Slack 요청을 흉내 낼 수 있어요.
+
+## API 요약
+
+| Method | Path | 설명 |
+|---|---|---|
+| `POST` | `/v1/planner/plans` | 계획 생성. 검토가 필요하면 `WAITING_APPROVAL` + Slack 알림 (201) |
+| `POST` | `/v1/planner/plans/{thread_id}/approval` | `APPROVE` / `MODIFY` / `REJECT` 로 재개 (수동 승인용) |
+| `POST` | `/v1/planner/plans/{thread_id}/rollback` | `steps_back` 만큼 과거 체크포인트에서 fork (Time Travel) |
+| `POST` | `/v1/slack/interactions` | Slack 버튼 클릭 이벤트 수신 → 그래프 재개 |
+
+모든 응답은 공통 `APIResponse` 포맷으로 감싸지고, 에러는 400 / 422 / 500 공통 핸들러로 처리돼요.
+
+---
+
 ## mcp-server
+
+공용 도구 3개를 제공해요.
+
+| tool | 설명 |
+|---|---|
+| `get_weather(city)` | Open-Meteo로 좌표 조회 → 강수 확률. 60% 이상이면 `RAIN` |
+| `evaluate_budget(expenses, limit)` | 항목별 비용 합계, 잔여 예산, 초과 여부 계산 |
+| `send_slack_approval(...)` | Block Kit 승인 카드(✅ 승인 / ❌ 반려 버튼)를 Slack으로 전송 |
 
 ### Slack 승인 카드 예시 (`send_slack_approval`)
 
